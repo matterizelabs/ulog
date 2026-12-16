@@ -24,7 +24,7 @@ No Python. Do not install into the host or delete user logs. Run `bash tests/run
 
 ### Task 1: configuration and installation
 
-Files: install.sh, src/ulog-common.sh, src/ulog-genconfig, src/ulog.sh, tests/run.sh. Produce load_config with normalized devices, names, speeds and directories.
+Files: install.sh, src/ulog-common.sh, src/ulog-genconfig.sh, src/ulog.sh, tests/run.sh. Produce load_config with normalized devices, names, speeds and directories.
 - [ ] Test defaults, overrides, duplicate ports, path restrictions and piped installation. Expect failures on legacy scripts.
 - [ ] Share configuration validation, keep user files on upgrade and fix installer startup.
 - [ ] Run bash tests/run.sh and commit config fixes.
@@ -45,9 +45,9 @@ Files: src/ulog-storage.sh, src/ulog-common.sh, tests. Consume storage metadata.
 
 ### Task 4: export and health
 
-Files: src/ulog-export, src/ulog.sh, tests. Consume session index and worker state.
+Files: src/ulog-export.sh, src/ulog.sh, tests. Consume session index and worker state.
 - [ ] Test binary-safe exports, failed outputs, missing files, ambiguous prefixes, combined filters and health transitions.
-- [ ] Consolidate exports and expose status, live, doctor and session commands.
+- [ ] Consolidate exports and expose `ulog status`, `ulog live`, `ulog doctor`, `ulog sessions`, and `ulog export` actions.
 - [ ] Run bash tests/run.sh and commit CLI fixes.
 
 ### Task 5: deployment verification

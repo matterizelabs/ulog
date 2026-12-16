@@ -4,7 +4,9 @@
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 1.1.x   | Yes                |
+| 1.3.x   | Yes                |
+| 1.2.x   | Yes                |
+| 1.1.x   | No                 |
 | 1.0.x   | No (critical vulnerabilities) |
 
 ## Reporting a Vulnerability
@@ -36,8 +38,9 @@ ulog is designed for logging serial data from USB devices in trusted environment
 | Component | Trust Level |
 |-----------|-------------|
 | `/etc/ulog.conf` | Root-only write, ulog group read |
-| `/usr/bin/ulog` | Runs as `ulog` user |
-| `/usr/bin/ulog-genconfig` | Runs as root |
+| `/usr/bin/ulog` capture actions | Runs as `ulog` user |
+| `/usr/bin/ulog genconfig` | Runs as root |
+| `/usr/bin/ulog doctor` as root | Also checks access as `ulog` user |
 | `/var/log/ulog/` | Owned by `ulog` user |
 | Serial device | Trusted input |
 
@@ -56,6 +59,7 @@ All configuration values are strictly validated:
 - Service runs as dedicated `ulog` user (not root)
 - The installer grants available `dialout`, `uucp` and `tty` group memberships for serial access
 - Config file owned by root, readable by ulog group
+- Root `ulog doctor` drops to the `ulog` user for access checks
 
 ### Systemd Hardening
 
@@ -104,6 +108,13 @@ Configuration files are parsed safely without shell execution:
 3. **Device trust**: Malicious USB devices could send crafted data
 
 ## Security Changelog
+
+### v1.3.0
+
+- Replaced the per-device shell capture wrapper with locked, independently supervised workers
+- Added checked writes, crash-safe session recovery, opt-in retention, and configurable storage limits
+- Unified management under `ulog`; helper modules are non-executable files under `/usr/lib/ulog`
+- Added `ulog doctor` access and dependency checks
 
 ### v1.1.0 (Security Release)
 
