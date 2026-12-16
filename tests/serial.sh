@@ -42,3 +42,29 @@ kill "$logger"; wait "$logger"; logger=''
 flock -n "$tmp/in" true || fail 'port still held'
 if grep -q ongoing "$tmp/serial/session.index"; then fail 'unclosed session'; fi
 echo 'PASS serial PTY capture, exclusive port, reconnect and shutdown'
+
+# A second device changes settings while the first streams numbered records.
+load_config() {
+    PORTS=([stream]="$tmp/in" [waiting]="$tmp/not-plugged")
+    DIRS=([stream]="$tmp/stream" [waiting]="$tmp/other")
+    RATES=([stream]=115200 [waiting]="$(<"$tmp/rate")")
+    RETENTION_DAYS=0 MAX_LOG_MB=0 MIN_FREE_MB=128
+}
+echo 9600 > "$tmp/rate"
+(set +e; supervise) > "$tmp/service.log" 2>&1 &
+logger=$!
+await grep -q '|connected|' "$STATE_DIR/stream.status"
+await grep -q '|waiting|' "$STATE_DIR/waiting.status"
+old=$(readlink "$tmp/stream/current")
+echo 19200 > "$tmp/rate"
+kill -USR1 "$logger"
+count=${ULOG_TEST_LINES:-50000}
+seq "$count" > "$tmp/records"
+cp "$tmp/records" "$tmp/out"
+await grep -q " $count$" "$tmp/stream/current"
+await grep -q '|19200|' "$STATE_DIR/waiting.status"
+[[ $(readlink "$tmp/stream/current") == "$old" ]] || fail 'reload interrupted unrelated device'
+sed -e '/^#ULOG:/d' -e 's/^.\{16\}//' "$tmp/stream/current" > "$tmp/payload"
+cmp "$tmp/records" "$tmp/payload" || fail 'stream missing or reordered records'
+kill "$logger"; wait "$logger"; logger=''
+echo "PASS selective reload and $count sequential PTY records"

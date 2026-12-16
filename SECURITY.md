@@ -38,7 +38,7 @@ ulog is designed for logging serial data from USB devices in trusted environment
 | `/etc/ulog.conf` | Root-only write, ulog group read |
 | `/usr/bin/ulog` | Runs as `ulog` user |
 | `/usr/bin/ulog-genconfig` | Runs as root |
-| `/var/log/ttyUSB0/` | Owned by `ulog` user |
+| `/var/log/ulog/` | Owned by `ulog` user |
 | Serial device | Trusted input |
 
 ## Security Measures
@@ -47,14 +47,14 @@ ulog is designed for logging serial data from USB devices in trusted environment
 
 All configuration values are strictly validated:
 
-- **DEVICE**: Must match `^/dev/tty[A-Za-z]+[0-9]*$`
+- **DEVICE**: A tty name under `/dev/` or a single stable link under `/dev/serial/by-id/`
 - **BAUD**: Must be numeric, 1-4000000
-- **LOG_DIR**: Must be under `/var/log/`, no path traversal
+- **LOG_DIR**: One non-symlink device directory under `/var/log/ulog/`
 
 ### Privilege Separation
 
 - Service runs as dedicated `ulog` user (not root)
-- `ulog` user is in `dialout` group for serial access
+- The installer grants available `dialout`, `uucp` and `tty` group memberships for serial access
 - Config file owned by root, readable by ulog group
 
 ### Systemd Hardening
@@ -69,7 +69,6 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 ReadWritePaths=/var/lib/ulog /var/log/ulog
-ReadOnlyPaths=/etc/ulog.conf /etc/ulog.d
 CapabilityBoundingSet=
 PrivateDevices=no
 ProtectKernelTunables=yes
@@ -93,9 +92,10 @@ Configuration files are parsed safely without shell execution:
 ### File System Protection
 
 - Log files created with `0640` permissions
-- Symlink attacks prevented by checking before creation
-- Atomic file writes for config generation
-- Path traversal blocked
+- New logs use unique names created by `mktemp`
+- Generated units, session indexes and named exports use same-directory replacement
+- Retention is opt-in and applies to indexed, inactive log segments only
+- Keep the log and state trees writable only by the service user and root. Device locks do not exclude programs that ignore advisory locks.
 
 ## Known Limitations
 

@@ -1,59 +1,23 @@
 # Contributing to ulog
 
-## Reporting Issues
-
-- Check existing issues before creating a new one
-- Include your OS, systemd version, and device details
-- Provide relevant logs from `journalctl -u ulog.service`
-
-## Development Setup
+Run the suite from a checkout, without sudo:
 
 ```bash
-git clone https://github.com/matterizelabs/ulog.git
-cd ulog
-
-# Install dependencies
-sudo pacman -S socat moreutils  # Arch
-sudo apt install socat moreutils  # Debian/Ubuntu
-
-# Test locally
-sudo ./install.sh
+sudo apt install gawk socat shellcheck
+shellcheck -S error src/*.sh src/ulog-genconfig src/ulog-export tests/*.sh install.sh uninstall.sh
+bash tests/run.sh
+ULOG_TEST_LINES=1000000 bash tests/run.sh
 ```
 
-## Making Changes
+The tests use temporary logs and simulated configuration ownership. `socat` connects two real pseudo-terminals for serial, disconnect, reconnect, locking, shutdown and selective reload tests. Without `socat` those tests are skipped. The numbered stream test compares every received record with its input. It measures local throughput, not real USB timing.
 
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feature/my-change`
-3. Make your changes
-4. Test with a real serial device if possible
-5. Commit with a clear message
-6. Push and open a pull request
-
-## Code Style
-
-- Use bash for scripts (shellcheck compliant)
-- Use tabs for indentation in shell scripts
-- Keep systemd units minimal and well-commented
-
-## Testing
-
-Before submitting:
+For deployment tests use a disposable systemd Linux host. Install from the checkout, check `sudo ulog doctor`, and verify the installed units:
 
 ```bash
-# Check shell scripts
-shellcheck ulog.sh ulog-genconfig ulog-export ulog-common.sh install.sh uninstall.sh
-
-# Verify systemd units
-systemd-analyze verify ulog.service
-systemd-analyze verify ulog-genconfig.path
-systemd-analyze verify ulog-rollover.timer
+systemd-analyze verify ulog.service ulog-genconfig.path ulog-genconfig.service
+journalctl -u ulog.service -u ulog-genconfig.service
 ```
 
-## Pull Requests
+For a hardware soak test, emit increasing sequence numbers across local midnight. Edit an unrelated device configuration and verify the first device keeps its session. Compare the exported sequence with the sender. Exercise disconnects separately. Include the distribution, systemd version, adapter, baud, and relevant journal lines in reports. Redact secrets.
 
-- Keep changes focused and minimal
-- Update README.md if adding features
-
-## License
-
-By contributing, you agree that your contributions will be licensed under the MIT License.
+Keep changes focused, include a regression test, and use scoped conventional commits.

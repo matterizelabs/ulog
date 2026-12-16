@@ -4,6 +4,9 @@ on:
   push:
     paths:
       - 'src/*'
+      - 'tests/*'
+      - 'services/*'
+      - '*.sh'
       - '.github/workflows/shellcheck.yml'
   pull_request:
 
@@ -12,7 +15,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install shellcheck
-        run: sudo apt-get update && sudo apt-get install -y shellcheck
-      - name: Run shellcheck
-        run: shellcheck -S error src/ulog.sh src/ulog-genconfig src/ulog-export src/ulog-common.sh
+      - name: Install test dependencies
+        run: sudo apt-get update && sudo apt-get install -y shellcheck gawk socat
+      - name: Check Bash scripts
+        run: shellcheck -S error src/*.sh src/ulog-genconfig src/ulog-export tests/*.sh install.sh uninstall.sh
+      - name: Run capture, storage and CLI tests
+        run: timeout 90 bash tests/run.sh
