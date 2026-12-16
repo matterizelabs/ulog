@@ -17,6 +17,9 @@ truncate -s 2M "$LOG_DIR/$active"
 MAX_LOG_MB=1 reject check_storage
 MIN_FREE_MB=999999999 reject check_storage
 [[ -f $LOG_DIR/$active ]] || fail 'pressure removed current file'
+printf 'sid|start|end|id|%s\n' "$active" > "$LOG_DIR/session.index"
+RETENTION_DAYS=7 MAX_LOG_MB=1 check_storage || fail 'closed current file blocked recovery'
+[[ ! -e $LOG_DIR/$active && ! -L $LOG_DIR/current ]] || fail 'expired link or file survived'
 source src/ulog-common.sh
 printf 'DEVICE=/dev/ttyUSB0\nRETENTION_DAYS=-1\n' > "$ULOG_ETC_DIR/ulog.conf"
 reject load_config

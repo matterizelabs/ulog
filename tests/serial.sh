@@ -53,14 +53,16 @@ load_config() {
     PORTS=([stream]="$tmp/in" [waiting]="$tmp/not-plugged")
     DIRS=([stream]="$tmp/logs/stream" [waiting]="$tmp/other")
     RATES=([stream]=115200 [waiting]="$(<"$tmp/rate")")
-    RETENTION_DAYS=0 MAX_LOG_MB=0 MIN_FREE_MB=128
+    RETENTION_DAYS=0 MAX_LOG_MB=0 MIN_FREE_MB=$(<"$tmp/reserve")
 }
+echo 128 > "$tmp/reserve"
 echo 9600 > "$tmp/rate"
 (set +e; supervise) > "$tmp/service.log" 2>&1 &
 logger=$!
 await grep -q '|connected|' "$STATE_DIR/stream.status"
 await grep -q '|waiting|' "$STATE_DIR/waiting.status"
 old=$(readlink "$tmp/logs/stream/current")
+echo 129 > "$tmp/reserve"
 echo 19200 > "$tmp/rate"
 kill -USR1 "$logger"
 count=${ULOG_TEST_LINES:-50000}
@@ -69,6 +71,7 @@ cp "$tmp/records" "$tmp/out"
 await grep -q " $count$" "$tmp/logs/stream/current"
 await grep -q '|19200|' "$STATE_DIR/waiting.status"
 [[ $(readlink "$tmp/logs/stream/current") == "$old" ]] || fail 'reload interrupted unrelated device'
+MIN_FREE_MB=999999999 ULOG_LIMITS_FILE=$STATE_DIR/limits LOG_DIR=$tmp/logs/stream check_storage pressure || fail 'stale reserve after reload'
 "$tmp/bin/ulog-export" --device stream --no-header | sed 's/^.\{16\}//' > "$tmp/payload"
 cmp "$tmp/records" "$tmp/payload" || fail 'stream missing or reordered records'
 kill "$logger"; wait "$logger"; logger=''

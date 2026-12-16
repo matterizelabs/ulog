@@ -33,13 +33,14 @@ prune_segments() {
     tmp=$(mktemp "$index.XXXXXX") || return 1
     expired=$tmp.expired
     # Publish a complete index before deleting anything. Never glob the log tree.
-    if ! gawk -F'|' -v OFS='|' -v cutoff="$cutoff" -v current="$current" -v expired="$expired" '
+    if ! gawk -F'|' -v OFS='|' -v cutoff="$cutoff" -v expired="$expired" '
         /^#/ || NF != 5 {print; next}
         {
             n = split($5, files, ","); keep = ""
             for (i = 1; i <= n; i++) {
                 f = files[i]
-                if (f != current && !($3 == "ongoing" && i == n) && substr(f,1,10) < cutoff &&
+                active = ($3 == "ongoing" && i == n && (!ENVIRON["SESSION"] || $1 == ENVIRON["SESSION"]))
+                if (!active && substr(f,1,10) < cutoff &&
                     f ~ /^[0-9-]{10}\/[0-9-]{10}_[0-9-]{8}(\.[a-zA-Z0-9]{6})?\.log$/) {
                     print f > expired
                 } else keep = keep (keep ? "," : "") f
@@ -53,6 +54,7 @@ prune_segments() {
     if [[ -f $expired ]]; then
         while IFS= read -r path; do
             [[ ! -L $LOG_DIR/${path%/*} ]] || return 1
+            if [[ $path == "$current" ]]; then rm -f -- "$LOG_DIR/current" || return 1; fi
             rm -f -- "$LOG_DIR/$path" || return 1
         done < "$expired"
         rm -f -- "$expired"
@@ -61,6 +63,11 @@ prune_segments() {
 
 check_storage() {
     local free used
+    local RETENTION_DAYS=${RETENTION_DAYS:-0} MAX_LOG_MB=${MAX_LOG_MB:-0} MIN_FREE_MB=${MIN_FREE_MB:-128}
+    if [[ -n ${ULOG_LIMITS_FILE:-} ]]; then
+        read -r RETENTION_DAYS MAX_LOG_MB MIN_FREE_MB < "$ULOG_LIMITS_FILE" || return 1
+        [[ $RETENTION_DAYS =~ ^[0-9]{1,9}$ && $MAX_LOG_MB =~ ^[0-9]{1,9}$ && $MIN_FREE_MB =~ ^[0-9]{1,9}$ ]] || return 1
+    fi
     if [[ ${1:-} != pressure ]] && (( ${RETENTION_DAYS:-0} > 0 )); then
         prune_segments || return 1
     fi

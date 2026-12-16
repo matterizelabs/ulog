@@ -113,19 +113,26 @@ stop_worker() {
     unset 'pids[$1]' 'signatures[$1]'
 }
 
-supervise() {
-    local name reload=0 stopping=0 limits
+reload_config() {
     load_config || return 1
+    # Existing writers pick up the new policy without closing their serial ports.
+    printf '%s %s %s\n' "$RETENTION_DAYS" "$MAX_LOG_MB" "$MIN_FREE_MB" > "$ULOG_LIMITS_FILE.tmp" &&
+        mv -T -- "$ULOG_LIMITS_FILE.tmp" "$ULOG_LIMITS_FILE"
+}
+
+supervise() {
+    local name reload=0 stopping=0
+    export ULOG_LIMITS_FILE=$STATE_DIR/limits
+    reload_config || return 1
     trap 'stopping=1' TERM INT
     trap 'reload=1' HUP USR1
     while (( !stopping )); do
         if (( reload )); then
             reload=0
-            load_config || log_error 'Rejected reload, keeping previous configuration'
+            reload_config || log_error 'Could not apply configuration reload'
         fi
-        limits=$RETENTION_DAYS:$MAX_LOG_MB:$MIN_FREE_MB
         for name in "${!pids[@]}"; do
-            if [[ ${signatures[$name]} != "${PORTS[$name]:-}|${RATES[$name]:-}|${DIRS[$name]:-}|$limits" ]] ||
+            if [[ ${signatures[$name]} != "${PORTS[$name]:-}|${RATES[$name]:-}|${DIRS[$name]:-}" ]] ||
                 ! kill -0 "${pids[$name]}" 2>/dev/null; then
                 stop_worker "$name"
             fi
@@ -134,7 +141,7 @@ supervise() {
             [[ -z ${pids[$name]:-} ]] || continue
             worker "$name" "${PORTS[$name]}" "${RATES[$name]}" "${DIRS[$name]}" &
             pids[$name]=$!
-            signatures[$name]="${PORTS[$name]}|${RATES[$name]}|${DIRS[$name]}|$limits"
+            signatures[$name]="${PORTS[$name]}|${RATES[$name]}|${DIRS[$name]}"
         done
         sleep 1
     done
