@@ -37,6 +37,7 @@ rm "$ULOG_ETC_DIR/ulog.d/b.conf"
 awk '/^\[\[ \$EUID/ {exit} {print}' install.sh | bash || fail 'piped install'
 echo 'PASS configuration and installer startup'
 )
+bash tests/install.sh
 (source tests/capture.sh)
 (source tests/storage.sh)
 (source tests/cli.sh)

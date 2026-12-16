@@ -72,7 +72,7 @@ await grep -q " $count$" "$tmp/logs/stream/current"
 await grep -q '|19200|' "$STATE_DIR/waiting.status"
 [[ $(readlink "$tmp/logs/stream/current") == "$old" ]] || fail 'reload interrupted unrelated device'
 MIN_FREE_MB=999999999 ULOG_LIMITS_FILE=$STATE_DIR/limits LOG_DIR=$tmp/logs/stream check_storage pressure || fail 'stale reserve after reload'
-"$tmp/bin/ulog-export" --device stream --no-header | sed 's/^.\{16\}//' > "$tmp/payload"
+ULOG_LIB_DIR=$tmp/bin bash "$tmp/bin/ulog.sh" export stream --no-header | sed 's/^.\{16\}//' > "$tmp/payload"
 cmp "$tmp/records" "$tmp/payload" || fail 'stream missing or reordered records'
 kill "$logger"; wait "$logger"; logger=''
 echo "PASS selective reload and $count sequential PTY records"

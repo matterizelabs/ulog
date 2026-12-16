@@ -8,7 +8,7 @@ _ulog_common="$ULOG_LIB_DIR/ulog-common.sh"
 [[ -f $_ulog_common ]] || _ulog_common="$(dirname "${BASH_SOURCE[0]}")/ulog-common.sh"
 # shellcheck source=/dev/null
 source "$_ulog_common"
-log_error() { echo "ulog-genconfig: ERROR: $*" >&2; }
+log_error() { echo "ulog genconfig: ERROR: $*" >&2; }
 
 atomic_write() {
     local target=$1 tmp
@@ -33,7 +33,7 @@ After=local-fs.target
 
 [Service]
 Type=simple
-ExecStart=$ULOG_BIN_DIR/ulog
+ExecStart=$ULOG_BIN_DIR/ulog run
 ExecReload=/bin/kill -USR1 \$MAINPID
 KillMode=mixed
 Restart=on-failure

@@ -23,8 +23,8 @@ systemctl daemon-reload 2>/dev/null || true
 udevadm control --reload-rules 2>/dev/null || true
 
 info "Removing binaries and library..."
-rm -f "$ULOG_BIN_DIR/ulog" "$ULOG_BIN_DIR/ulog-genconfig" "$ULOG_BIN_DIR/ulog-export"
-rm -f "$ULOG_LIB_DIR/ulog-common.sh" "$ULOG_LIB_DIR/ulog-storage.sh"
+rm -f "$ULOG_BIN_DIR/ulog"
+rm -f "$ULOG_LIB_DIR"/ulog-{common,storage,export,genconfig}.sh
 rmdir "$ULOG_LIB_DIR" 2>/dev/null || true
 
 info "Removing configuration..."

@@ -183,27 +183,37 @@ show_status() {
     return "$rc"
 }
 
+usage() {
+    echo 'Usage: ulog ACTION [arguments]
+  ulog status                    Show device and capture state
+  ulog doctor                    Check service access, dependencies and storage
+  ulog live NAME                 Follow a device across log rotation
+  ulog sessions [NAME] [filters] List matching sessions
+  ulog export [NAME] [options]   Export logs to stdout or --output FILE
+  ulog run                       Run the capture supervisor in the foreground
+  ulog genconfig                 Regenerate systemd and udev configuration as root'
+}
+
 main() {
-    local bin name
-    bin=$(dirname "${BASH_SOURCE[0]}")
-    case ${1:-} in
-        '') supervise ;;
-        status|doctor) show_status "$1" ;;
-        live)
-            name=${2:-}
-            load_config || return 1
-            [[ $name =~ ^[[:alnum:]_][[:alnum:]_.+-]*$ && -n ${DIRS[$name]:-} ]] || { log_error 'Expected a configured device name'; return 1; }
-            exec tail -F -s 0.2 --max-unchanged-stats=1 -- "${DIRS[$name]}/current" ;;
-        sessions)
-            if [[ -n ${2:-} ]]; then exec bash "$bin/ulog-export" --list --device "$2"; fi
-            exec bash "$bin/ulog-export" --list --all ;;
-        export)
-            shift
-            if [[ -n ${1:-} && $1 != -* ]]; then set -- --device "$@"; fi
-            exec bash "$bin/ulog-export" "$@" ;;
-        *)
-            echo 'Usage: ulog [status | doctor | live NAME | sessions [NAME] | export [NAME] [options]]'
-            [[ $1 == --help || $1 == -h ]] ;;
+    local action=${1:-help} name=${2:-}
+    case $action in
+        help|-h|--help) usage; return ;;
+        sessions|export) exec bash "$ULOG_LIB_DIR/ulog-export.sh" "$@" ;;
+        run|genconfig|status|doctor|live) ;;
+        *) log_error "Unknown action: $action"; usage >&2; return 1 ;;
+    esac
+    if [[ $name == --help || $name == -h ]]; then usage; return; fi
+    if [[ $action == live ]]; then
+        [[ $# == 2 && $name =~ ^[[:alnum:]_][[:alnum:]_.+-]*$ ]] || { log_error 'Usage: ulog live NAME'; return 1; }
+        load_config || return 1
+        [[ -n ${DIRS[$name]:-} ]] || { log_error "Unknown device: $name"; return 1; }
+        exec tail -F -s 0.2 --max-unchanged-stats=1 -- "${DIRS[$name]}/current"
+    fi
+    [[ $# == 1 ]] || { log_error "Usage: ulog $action"; return 1; }
+    case $action in
+        run) supervise ;;
+        genconfig) exec bash "$ULOG_LIB_DIR/ulog-genconfig.sh" ;;
+        status|doctor) show_status "$action" ;;
     esac
 }
 

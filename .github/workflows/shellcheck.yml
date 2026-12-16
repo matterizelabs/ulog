@@ -16,8 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install test dependencies
-        run: sudo apt-get update && sudo apt-get install -y shellcheck gawk socat
+        run: sudo apt-get update && sudo apt-get install -y shellcheck gawk socat bubblewrap
       - name: Check Bash scripts
-        run: shellcheck -S error src/*.sh src/ulog-genconfig src/ulog-export tests/*.sh install.sh uninstall.sh
+        run: shellcheck -S error src/*.sh tests/*.sh install.sh uninstall.sh
       - name: Run capture, storage and CLI tests
         run: timeout 90 bash tests/run.sh

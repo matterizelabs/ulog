@@ -3,12 +3,18 @@ export ULOG_LIB_DIR=$tmp/bin ULOG_ETC_DIR=$tmp/cli-etc
 export -f stat
 base=$tmp/logs
 mkdir -p "$ULOG_LIB_DIR" "$ULOG_ETC_DIR/ulog.d" "$base/ttyUSB0" "$base/ttyUSB1" "$tmp/states"
-for src in ulog.sh ulog-common.sh ulog-storage.sh ulog-export; do
+for src in ulog.sh ulog-common.sh ulog-storage.sh ulog-export.sh ulog-genconfig.sh; do
     awk -v tmp="$tmp" '{gsub("/var/log/ulog", tmp "/logs"); gsub("/var/lib/ulog/sessions", tmp "/states"); print}' "src/$src" > "$ULOG_LIB_DIR/$src"
 done
-chmod +x "$ULOG_LIB_DIR/ulog-export"
 cli() { bash "$ULOG_LIB_DIR/ulog.sh" "$@"; }
-exporter() { "$ULOG_LIB_DIR/ulog-export" "$@"; }
+exporter() { cli export "$@"; }
+cli --help | grep 'genconfig' >/dev/null || fail 'missing action help'
+cli | grep 'ulog run' >/dev/null || fail 'bare ulog should show help'
+cli genconfig --help | grep 'ulog genconfig' >/dev/null || fail 'genconfig help'
+reject cli run unexpected
+reject cli live
+reject cli status extra
+reject cli invalid
 printf 'DEVICE=/dev/ttyUSB0\n' > "$ULOG_ETC_DIR/ulog.d/sensor.conf"
 chmod 640 "$ULOG_ETC_DIR/ulog.d/sensor.conf"
 index=$base/ttyUSB0/session.index
@@ -26,6 +32,11 @@ cmp "$tmp/expected" "$tmp/result" || fail 'prefix output'
 cli export sensor --no-header > "$tmp/result"
 cmp "$tmp/expected" "$tmp/result" || fail 'config alias'
 cli sessions sensor | grep '0120-1830-a1b2c3d4' >/dev/null || fail 'session list'
+cli sessions --vendor 10c4 > "$tmp/all"
+[[ $(grep -c '0120-1830-a1b2c3d4' "$tmp/all") == 2 ]] || fail 'filtered session list'
+reject cli sessions sensor --vendor ffff
+reject cli sessions sensor unexpected
+cli sessions --help | grep 'ulog sessions' >/dev/null || fail 'sessions help'
 cli export sensor > "$tmp/header"
 grep -aq '^Duration:' "$tmp/header" || fail 'export duration missing'
 reject exporter --device ttyUSB0 --no-header --output /dev/full

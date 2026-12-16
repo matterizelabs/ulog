@@ -6,13 +6,13 @@ lib=${ULOG_LIB_DIR:-/usr/lib/ulog}
 # shellcheck source=/dev/null
 source "$lib/ulog-common.sh"
 
-log_error() { echo "ulog-export: $*" >&2; }
+log_error() { echo "ulog $action: $*" >&2; }
 die() { log_error "$*"; exit 1; }
 usage() {
-    echo 'Usage: ulog-export --list (--device NAME | --all) [filters]
-       ulog-export --device NAME [--session ID[,ID...]] [filters] [output]
-       ulog-export [filters] [output]
-Filters: --vendor ID --product ID --serial PREFIX
+    echo 'Usage: ulog sessions [NAME] [filters]
+       ulog export [NAME] [filters] [output]
+Filters: --vendor ID --product ID --serial PREFIX --session ID[,ID...]
+Use NAME or --device NAME for one device. Sessions default to all devices.
 Output:  --output FILE --no-header
 Without filters or sessions, export the latest session for NAME.
 IDs use MMDD-HHMM-xxxxxxxx. Unique prefixes of at least four hex digits work.'
@@ -116,16 +116,19 @@ export_sessions() {
 main() {
     local list=false all=false no_header=false name='' ids='' output='' vendor='' product='' serial_prefix=''
     local -a rows=()
+    local action=$1
+    shift
+    if [[ $action == sessions ]]; then list=true; fi
+    if [[ -n ${1:-} && $1 != -* ]]; then name=$1; shift; fi
     while (( $# )); do
         case $1 in
-            --list) list=true ;;
             --all) all=true ;;
             --no-header) no_header=true ;;
             -h|--help) usage; return ;;
             --device|--session|--vendor|--product|--serial|--output)
                 [[ -n ${2:-} && $2 != --* ]] || die "Missing value for $1"
                 case $1 in
-                    --device) name=$2 ;;
+                    --device) [[ -z $name ]] || die 'Specify one device'; name=$2 ;;
                     --session) ids=$2 ;;
                     --vendor) vendor=$2 ;;
                     --product) product=$2 ;;
@@ -137,9 +140,9 @@ main() {
         esac
         shift
     done
-    if [[ $all == true && ( $list != true || -n $name ) ]]; then die 'Use --all with --list and no --device'; fi
+    if [[ $all == true && ( $list != true || -n $name ) ]]; then die 'Use --all only with ulog sessions and no device'; fi
     if [[ $list == true ]]; then
-        [[ ( -n $name || $all == true ) && -z $output && $no_header == false ]] || die 'Use --list with --device or --all'
+        [[ -z $output && $no_header == false ]] || die 'Output options require ulog export'
     elif [[ -z $name$vendor$product$serial_prefix ]]; then
         usage >&2; exit 1
     fi
@@ -157,7 +160,7 @@ main() {
         export_sessions > "$temp"
         mv -T -- "$temp" "$output"
         trap - EXIT
-        echo "ulog-export: Exported to $output" >&2
+        echo "ulog export: Exported to $output" >&2
     fi
 }
 
