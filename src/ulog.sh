@@ -134,6 +134,63 @@ supervise() {
     for name in "${!pids[@]}"; do stop_worker "$name"; done
 }
 
-if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
-    supervise
-fi
+show_status() {
+    local mode=$1 name pid state port baud dir file modified age bytes rc=0
+    load_config || return 1
+    printf '%-18s %-22s %-8s %-12s %-10s %s\n' NAME DEVICE BAUD STATE LAST_DATA FILE_BYTES
+    for name in "${!PORTS[@]}"; do
+        state=stopped age=- bytes=-
+        if [[ -r $STATE_DIR/$name.status ]] &&
+            IFS='|' read -r pid state port baud dir < "$STATE_DIR/$name.status" &&
+            [[ $pid =~ ^[0-9]+$ && -d /proc/$pid && $port == "${PORTS[$name]}" && $baud == "${RATES[$name]}" && $dir == "${DIRS[$name]}" ]]; then
+            file=$dir/current
+            if [[ $state == connected ]]; then
+                if [[ ! -f $file ]] || ! modified=$(stat -Lc %Y -- "$file"); then
+                    state=error
+                else
+                    bytes=$(stat -Lc %s -- "$file")
+                    state=idle
+                    if LC_ALL=C grep -aqm1 -v '^#ULOG:' "$file"; then
+                        age=$(( $(date +%s) - modified ))
+                        if (( age <= 30 )); then state=capturing; fi
+                        age+=s
+                    fi
+                fi
+            fi
+        else
+            state=stopped
+        fi
+        printf '%-18s %-22s %-8s %-12s %-10s %s\n' "$name" "${PORTS[$name]}" "${RATES[$name]}" "$state" "$age" "$bytes"
+        if [[ $mode == doctor ]]; then
+            [[ $state == capturing || $state == idle ]] || rc=1
+            LOG_DIR=${DIRS[$name]} check_storage pressure || rc=1
+        fi
+    done
+    return "$rc"
+}
+
+main() {
+    local bin name
+    bin=$(dirname "${BASH_SOURCE[0]}")
+    case ${1:-} in
+        '') supervise ;;
+        status|doctor) show_status "$1" ;;
+        live)
+            name=${2:-}
+            load_config || return 1
+            [[ $name =~ ^[[:alnum:]_][[:alnum:]_.+-]*$ && -n ${DIRS[$name]:-} ]] || { log_error 'Expected a configured device name'; return 1; }
+            exec tail -F -- "${DIRS[$name]}/current" ;;
+        sessions)
+            if [[ -n ${2:-} ]]; then exec bash "$bin/ulog-export" --list --device "$2"; fi
+            exec bash "$bin/ulog-export" --list --all ;;
+        export)
+            shift
+            if [[ -n ${1:-} && $1 != -* ]]; then set -- --device "$@"; fi
+            exec bash "$bin/ulog-export" "$@" ;;
+        *)
+            echo 'Usage: ulog [status | doctor | live NAME | sessions [NAME] | export [NAME] [options]]'
+            [[ $1 == --help || $1 == -h ]] ;;
+    esac
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi

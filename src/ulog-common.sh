@@ -107,13 +107,3 @@ load_config() {
         DIRS[$name]=${dirs[$name]}
     done
 }
-
-format_identity() {
-    local identity="$1"
-    local vendor product serial
-    IFS=':' read -r vendor product serial <<< "$identity"
-    if [[ ${#serial} -gt 8 ]]; then
-        serial="${serial:0:8}"
-    fi
-    echo "${vendor}:${product}:${serial}"
-}

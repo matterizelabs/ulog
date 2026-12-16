@@ -1,486 +1,164 @@
 #!/bin/bash
 set -euo pipefail
+readonly LOG_BASE=/var/log/ulog
+lib=${ULOG_LIB_DIR:-/usr/lib/ulog}
+[[ -f $lib/ulog-common.sh ]] || lib=$(dirname "${BASH_SOURCE[0]}")
+# shellcheck source=/dev/null
+source "$lib/ulog-common.sh"
 
-readonly LOG_BASE="/var/log/ulog"
-
+log_error() { echo "ulog-export: $*" >&2; }
+die() { log_error "$*"; exit 1; }
 usage() {
-    cat << 'EOF'
-Usage: ulog-export [OPTIONS]
-
-List and export ulog sessions.
-
-Options:
-  --list                    List sessions (requires --device or --all)
-  --device DEVICE           Device name (e.g., ttyUSB0)
-  --session SESSION_ID      Export specific session(s), comma-separated for multiple
-  --vendor VENDOR_ID        Filter by USB vendor ID (e.g., 10c4)
-  --product PRODUCT_ID      Filter by USB product ID (e.g., ea60)
-  --serial SERIAL           Filter by USB serial (prefix match, e.g., daea5961)
-  --output FILE             Output file (default: stdout)
-  --no-header               Omit export header in output
-  --all                     List sessions from all devices
-
-Session IDs use format: MMDD-HHMM-xxxxxxxx (e.g., 0120-1830-a1b2c3d4)
-
-Examples:
-  # List all sessions for a device
-  ulog-export --list --device ttyUSB0
-
-  # List sessions from all devices
-  ulog-export --list --all
-
-  # Export specific session to file
-  ulog-export --session 0120-1830-a1b2 --device ttyUSB0 --output session.log
-
-  # Export latest/current session
-  ulog-export --device ttyUSB0 --output latest.log
-
-  # Export multiple sessions combined
-  ulog-export --session 0120-1830-a1b2,0120-1900-c3d4 --device ttyUSB0 --output combined.log
-
-  # Export all sessions from devices with specific vendor ID (e.g., Silicon Labs)
-  ulog-export --vendor 10c4 --output silabs.log
-
-  # Export all sessions from specific vendor and product
-  ulog-export --vendor 10c4 --product ea60 --output cp210x.log
-
-  # Export from specific physical device (when multiple have same vendor:product)
-  ulog-export --vendor 10c4 --product ea60 --serial daea5961 --output device1.log
-EOF
-    exit "${1:-0}"
+    echo 'Usage: ulog-export --list (--device NAME | --all) [filters]
+       ulog-export --device NAME [--session ID[,ID...]] [filters] [output]
+       ulog-export [filters] [output]
+Filters: --vendor ID --product ID --serial PREFIX
+Output:  --output FILE --no-header
+Without filters or sessions, export the latest session for NAME.
+IDs use MMDD-HHMM-xxxxxxxx. Unique prefixes of at least four hex digits work.'
 }
 
-log_error() { echo "ulog-export: ERROR: $*" >&2; }
-log_info() { echo "ulog-export: $*" >&2; }
-
-_ulog_common="/usr/lib/ulog/ulog-common.sh"
-[[ -f "$_ulog_common" ]] || _ulog_common="$(dirname "${BASH_SOURCE[0]}")/ulog-common.sh"
-# shellcheck source=/dev/null
-source "$_ulog_common"
+# Scan each index once. Keep only metadata, never serial data, in Bash.
+select_sessions() {
+    local dir device sid start end identity files v p serial row prefix latest=''
+    local -a dirs=("$LOG_BASE"/*) prefixes=()
+    local -A matches=()
+    if [[ -n $name ]]; then
+        [[ $name =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$ ]] || die 'Invalid device name'
+        dirs=("$LOG_BASE/$name")
+        if [[ ! -d ${dirs[0]} ]] && load_config 2>/dev/null && [[ -n ${DIRS[$name]:-} ]]; then
+            dirs=("${DIRS[$name]}")
+        fi
+    fi
+    if [[ -n $ids ]]; then
+        [[ -n $name && $ids != *, ]] || die '--session requires a device and valid IDs'
+        IFS=, read -ra prefixes <<< "$ids"
+        for prefix in "${prefixes[@]}"; do
+            [[ $prefix =~ ^[0-9]{4}-[0-9]{4}-[0-9a-f]{4,8}$ ]] || die "Invalid session: $prefix"
+        done
+    fi
+    for dir in "${dirs[@]}"; do
+        [[ -f $dir/session.index ]] || continue
+        [[ ! -L $dir && ! -L $dir/session.index && -r $dir/session.index ]] || die "Cannot read $dir/session.index"
+        device=${dir##*/}
+        while IFS='|' read -r sid start end identity files || [[ -n $sid ]]; do
+            [[ -n $sid && $sid != '#'* ]] || continue
+            IFS=: read -r v p serial <<< "$identity"
+            [[ -z $vendor || $v == "$vendor" ]] || continue
+            [[ -z $product || $p == "$product" ]] || continue
+            [[ $serial == "$serial_prefix"* ]] || continue
+            row="$device|$sid|$start|$end|$identity|$files"
+            if [[ -n $ids ]]; then
+                for prefix in "${prefixes[@]}"; do
+                    [[ $sid == "$prefix"* ]] || continue
+                    [[ -z ${matches[$prefix]:-} ]] || die "Ambiguous session: $prefix"
+                    matches[$prefix]=$row
+                done
+            elif [[ $list == true || -n $vendor$product$serial_prefix ]]; then
+                rows+=("$row")
+            else
+                latest=$row
+            fi
+        done < "$dir/session.index"
+    done
+    if [[ -n $latest ]]; then rows+=("$latest"); fi
+    for prefix in "${prefixes[@]}"; do
+        [[ -n ${matches[$prefix]:-} ]] || die "Session not found: $prefix"
+        rows+=("${matches[$prefix]}")
+    done
+    (( ${#rows[@]} )) || die 'No matching sessions'
+}
 
 list_sessions() {
-    local device="$1"
-    local index_file="$LOG_BASE/$device/session.index"
-
-    if [[ ! -f "$index_file" ]]; then
-        log_error "No session index found for $device"
-        return 1
-    fi
-
-    printf "%-18s %-22s %-25s %-20s %s\n" "SESSION" "START" "END" "IDENTITY" "FILES"
-    printf "%s\n" "$(printf '=%.0s' {1..100})"
-
-    while IFS='|' read -r session_id start_time end_time identity files || [[ -n "$session_id" ]]; do
-        [[ -z "$session_id" || "$session_id" =~ ^# ]] && continue
-
-        local file_count display_identity
-        if [[ -z "$files" ]]; then
-            file_count=0
-        else
-            file_count=$(echo "$files" | tr ',' '\n' | wc -l)
+    local row dev sid start end identity files previous=''
+    local -a paths
+    for row in "${rows[@]}"; do
+        IFS='|' read -r dev sid start end identity files <<< "$row"
+        if [[ $dev != "$previous" ]]; then
+            printf '=== Device: %s ===\n%-18s %-25s %-25s %-24s %s\n' "$dev" SESSION START END IDENTITY FILES
+            previous=$dev
         fi
-        display_identity=$(format_identity "$identity")
-
-        local display_start display_end
-        display_start="${start_time%+*}"
-        display_start="${display_start/T/ }"
-        if [[ "$end_time" == "ongoing" ]]; then
-            display_end="ongoing"
-        else
-            display_end="${end_time%+*}"
-            display_end="${display_end/T/ }"
-        fi
-
-        printf "%-18s %-22s %-25s %-20s %d file(s)\n" "$session_id" "$display_start" "$display_end" "$display_identity" "$file_count"
-    done < "$index_file"
-}
-
-list_all_sessions() {
-    local found_any=false
-
-    for device_dir in "$LOG_BASE"/*/; do
-        [[ -d "$device_dir" ]] || continue
-        local device
-        device=$(basename "$device_dir")
-        local index_file="$device_dir/session.index"
-
-        [[ -f "$index_file" ]] || continue
-
-        if [[ "$found_any" == "true" ]]; then
-            echo ""
-        fi
-        echo "=== Device: $device ==="
-        list_sessions "$device"
-        found_any=true
+        IFS=, read -ra paths <<< "$files"
+        printf '%-18s %-25s %-25s %-24s %d file(s)\n' "$sid" "$start" "$end" "$identity" "${#paths[@]}"
     done
-
-    if [[ "$found_any" == "false" ]]; then
-        log_error "No sessions found in any device"
-        return 1
-    fi
 }
 
-get_session_info() {
-    local device="$1"
-    local session_id="$2"
-    local index_file="$LOG_BASE/$device/session.index"
-
-    if [[ ! -f "$index_file" ]]; then
-        return 1
-    fi
-
-    grep "^${session_id}|" "$index_file" 2>/dev/null || return 1
-}
-
-get_latest_session() {
-    local device="$1"
-    local index_file="$LOG_BASE/$device/session.index"
-
-    if [[ ! -f "$index_file" ]]; then
-        return 1
-    fi
-
-    grep -v '^#' "$index_file" | tail -1 | cut -d'|' -f1
-}
-
-find_sessions_by_filter() {
-    local vendor_filter="$1"
-    local product_filter="$2"
-    local serial_filter="$3"
-    local found_sessions=()
-
-    for device_dir in "$LOG_BASE"/*/; do
-        [[ -d "$device_dir" ]] || continue
-        local device
-        device=$(basename "$device_dir")
-        local index_file="$device_dir/session.index"
-
-        [[ -f "$index_file" ]] || continue
-
-        while IFS='|' read -r session_id start_time end_time sess_identity files || [[ -n "$session_id" ]]; do
-            [[ -z "$session_id" || "$session_id" =~ ^# ]] && continue
-
-            local sess_vendor sess_product sess_serial
-            IFS=':' read -r sess_vendor sess_product sess_serial <<< "$sess_identity"
-
-            local match=true
-            if [[ -n "$vendor_filter" && "$sess_vendor" != "$vendor_filter" ]]; then
-                match=false
-            fi
-            if [[ -n "$product_filter" && "$sess_product" != "$product_filter" ]]; then
-                match=false
-            fi
-            if [[ -n "$serial_filter" && "$sess_serial" != "$serial_filter"* ]]; then
-                match=false
-            fi
-
-            if [[ "$match" == "true" ]]; then
-                found_sessions+=("$device:$session_id")
-            fi
-        done < "$index_file"
-    done
-
-    if [[ ${#found_sessions[@]} -eq 0 ]]; then
-        return 1
-    fi
-
-    printf '%s\n' "${found_sessions[@]}"
-}
-
-calc_duration() {
-    local start="$1"
-    local end="$2"
-
-    if [[ "$end" == "ongoing" ]]; then
-        end=$(date -Iseconds)
-    fi
-
-    local start_epoch end_epoch
-    start_epoch=$(date -d "$start" +%s 2>/dev/null || echo 0)
-    end_epoch=$(date -d "$end" +%s 2>/dev/null || echo 0)
-
-    local diff=$((end_epoch - start_epoch))
-    if [[ $diff -lt 0 ]]; then
-        echo "unknown"
-        return
-    fi
-
-    local hours=$((diff / 3600))
-    local mins=$(((diff % 3600) / 60))
-    local secs=$((diff % 60))
-
-    printf "%dh %dm %ds" "$hours" "$mins" "$secs"
+duration() {
+    local start end elapsed
+    [[ $2 != interrupted ]] || { echo unknown; return; }
+    start=$(date -d "$1" +%s) || return 1
+    if [[ $2 == ongoing ]]; then end=$(date +%s); else end=$(date -d "$2" +%s) || return 1; fi
+    elapsed=$((end - start))
+    if (( elapsed < 0 )); then echo unknown; return; fi
+    printf '%dh %dm %ds' "$((elapsed / 3600))" "$((elapsed / 60 % 60))" "$((elapsed % 60))"
 }
 
 export_sessions() {
-    local device="$1"
-    local session_ids="$2"
-    local output="$3"
-    local no_header="$4"
-
-    local log_dir="$LOG_BASE/$device"
-
-    IFS=',' read -ra sessions <<< "$session_ids"
-
-    local all_files=()
-    local first_start=""
-    local last_end=""
-    local identity=""
-    local total_files=0
-
-    for session_id in "${sessions[@]}"; do
-        local session_info
-        session_info=$(get_session_info "$device" "$session_id" || true)
-        if [[ -z "$session_info" ]]; then
-            log_error "Session not found: $session_id"
-            return 1
+    local row dev sid start end identity files path file
+    local -a paths
+    for row in "${rows[@]}"; do
+        IFS='|' read -r dev sid start end identity files <<< "$row"
+        [[ -n $files && $files != *, ]] || die "Invalid file list for $sid"
+        IFS=, read -ra paths <<< "$files"
+        if [[ $no_header == false ]]; then
+            printf 'ULOG SESSION EXPORT\nSession ID:    %s\nDevice:        %s\nIdentity:      %s\nStarted:       %s\nEnded:         %s\nDuration:      %s\nFiles:         %d\n\n' \
+                "$sid" "$dev" "$identity" "$start" "$end" "$(duration "$start" "$end")" "${#paths[@]}"
         fi
-
-        local start_time end_time sess_identity files
-        IFS='|' read -r _ start_time end_time sess_identity files <<< "$session_info"
-
-        if [[ -z "$first_start" ]] || [[ "$start_time" < "$first_start" ]]; then
-            first_start="$start_time"
-        fi
-        if [[ "$end_time" != "ongoing" ]]; then
-            if [[ -z "$last_end" ]] || [[ "$end_time" > "$last_end" ]]; then
-                last_end="$end_time"
-            fi
-        else
-            last_end="ongoing"
-        fi
-
-        identity="$sess_identity"
-
-        IFS=',' read -ra file_list <<< "$files"
-        for f in "${file_list[@]}"; do
-            all_files+=("$log_dir/$f")
-            ((++total_files))
+        for path in "${paths[@]}"; do
+            file=$LOG_BASE/$dev/$path
+            [[ $path =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2}/)?[a-zA-Z0-9_.-]+\.log$ && -f $file && $(realpath -- "$file") == "$file" ]] || die "Missing or invalid log: $file"
+            # GNU sed preserves NUL bytes and a missing final newline.
+            LC_ALL=C sed -e '/^#ULOG:/d' -e '/^# ULOG_/d' -- "$file"
         done
     done
-
-    local out_target="/dev/stdout"
-    [[ -n "$output" ]] && out_target="$output"
-
-    if [[ "$no_header" != "true" ]]; then
-        local duration
-        duration=$(calc_duration "$first_start" "$last_end")
-
-        cat > "$out_target" << EOF
-================================================================================
-ULOG SESSION EXPORT
-================================================================================
-Session ID:    $session_ids
-Device:        /dev/$device
-Identity:      $identity
-Started:       $first_start
-Ended:         $last_end
-Duration:      $duration
-Files:         $total_files
-================================================================================
-
-EOF
-    else
-        [[ -n "$output" ]] && : > "$out_target"
-    fi
-
-    for log_file in "${all_files[@]}"; do
-        if [[ -f "$log_file" ]]; then
-            grep -vE '^#ULOG:|^# ULOG_' "$log_file" 2>/dev/null >> "$out_target" || true
-        else
-            log_error "Log file not found: $log_file"
-        fi
-    done
-
-    if [[ -n "$output" ]]; then
-        log_info "Exported to $output"
-    fi
-}
-
-export_by_filter() {
-    local vendor_filter="$1"
-    local product_filter="$2"
-    local serial_filter="$3"
-    local output="$4"
-    local no_header="$5"
-
-    local sessions
-    sessions=$(find_sessions_by_filter "$vendor_filter" "$product_filter" "$serial_filter" || true)
-    if [[ -z "$sessions" ]]; then
-        local filter_desc=""
-        [[ -n "$vendor_filter" ]] && filter_desc="vendor=$vendor_filter"
-        [[ -n "$product_filter" ]] && filter_desc="${filter_desc:+$filter_desc, }product=$product_filter"
-        [[ -n "$serial_filter" ]] && filter_desc="${filter_desc:+$filter_desc, }serial=$serial_filter"
-        log_error "No sessions found matching: $filter_desc"
-        return 1
-    fi
-
-    declare -A device_sessions
-    while IFS=':' read -r device session_id; do
-        if [[ -n "${device_sessions[$device]:-}" ]]; then
-            device_sessions[$device]="${device_sessions[$device]},$session_id"
-        else
-            device_sessions[$device]="$session_id"
-        fi
-    done <<< "$sessions"
-
-    local out_target="/dev/stdout"
-    [[ -n "$output" ]] && out_target="$output"
-
-    [[ -n "$output" ]] && : > "$out_target"
-
-    local first=true
-    for device in "${!device_sessions[@]}"; do
-        if [[ "$first" != "true" ]]; then
-            echo "" >> "$out_target"
-        fi
-        first=false
-
-        if [[ "$no_header" != "true" ]]; then
-            echo "### Device: $device ###" >> "$out_target"
-        fi
-
-        local session_ids="${device_sessions[$device]}"
-        local log_dir="$LOG_BASE/$device"
-
-        IFS=',' read -ra sess_array <<< "$session_ids"
-        for session_id in "${sess_array[@]}"; do
-            local session_info
-            session_info=$(get_session_info "$device" "$session_id" || true)
-            [[ -z "$session_info" ]] && continue
-
-            local files
-            files=$(echo "$session_info" | cut -d'|' -f5)
-
-            IFS=',' read -ra file_list <<< "$files"
-            for f in "${file_list[@]}"; do
-                local log_file="$log_dir/$f"
-                if [[ -f "$log_file" ]]; then
-                    grep -vE '^#ULOG:|^# ULOG_' "$log_file" 2>/dev/null >> "$out_target" || true
-                fi
-            done
-        done
-    done
-
-    if [[ -n "$output" ]]; then
-        log_info "Exported to $output"
-    fi
 }
 
 main() {
-    local list_mode=false
-    local device=""
-    local session_id=""
-    local vendor=""
-    local product=""
-    local serial=""
-    local output=""
-    local no_header=false
-    local all_devices=false
-
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            --list)
-                list_mode=true
-                shift
-                ;;
-            --device)
-                device="$2"
-                shift 2
-                ;;
-            --session)
-                session_id="$2"
-                shift 2
-                ;;
-            --vendor)
-                vendor="$2"
-                shift 2
-                ;;
-            --product)
-                product="$2"
-                shift 2
-                ;;
-            --serial)
-                serial="$2"
-                shift 2
-                ;;
-            --output)
-                output="$2"
-                shift 2
-                ;;
-            --no-header)
-                no_header=true
-                shift
-                ;;
-            --all)
-                all_devices=true
-                shift
-                ;;
-            -h|--help)
-                usage 0
-                ;;
-            *)
-                log_error "Unknown option: $1"
-                usage 1
-                ;;
+    local list=false all=false no_header=false name='' ids='' output='' vendor='' product='' serial_prefix=''
+    local -a rows=()
+    while (( $# )); do
+        case $1 in
+            --list) list=true ;;
+            --all) all=true ;;
+            --no-header) no_header=true ;;
+            -h|--help) usage; return ;;
+            --device|--session|--vendor|--product|--serial|--output)
+                [[ -n ${2:-} && $2 != --* ]] || die "Missing value for $1"
+                case $1 in
+                    --device) name=$2 ;;
+                    --session) ids=$2 ;;
+                    --vendor) vendor=$2 ;;
+                    --product) product=$2 ;;
+                    --serial) serial_prefix=$2 ;;
+                    --output) output=$2 ;;
+                esac
+                shift ;;
+            *) die "Unknown option: $1" ;;
         esac
+        shift
     done
-
-    if [[ -n "$device" ]] && [[ ! "$device" =~ ^[A-Za-z0-9._-]+$ || "$device" == "." || "$device" == ".." ]]; then
-        log_error "Invalid device name: $device"
-        usage 1
+    if [[ $all == true && ( $list != true || -n $name ) ]]; then die 'Use --all with --list and no --device'; fi
+    if [[ $list == true ]]; then
+        [[ ( -n $name || $all == true ) && -z $output && $no_header == false ]] || die 'Use --list with --device or --all'
+    elif [[ -z $name$vendor$product$serial_prefix ]]; then
+        usage >&2; exit 1
     fi
-
-    if [[ -n "$session_id" ]]; then
-        IFS=',' read -ra sid_list <<< "$session_id"
-        for sid in "${sid_list[@]}"; do
-            if [[ ! "$sid" =~ ^[0-9]{4}-[0-9]{4}-[0-9a-f]{4,8}$ ]]; then
-                log_error "Invalid session ID: $sid"
-                usage 1
-            fi
-        done
+    select_sessions
+    if [[ $list == true ]]; then
+        list_sessions
+    elif [[ -z $output ]]; then
+        export_sessions
+    else
+        local target
+        target=$(realpath -m -- "$output")
+        [[ $target != "$LOG_BASE"/* && ! -L $output && ( ! -e $output || -f $output ) ]] || die "Unsafe output: $output"
+        temp=$(mktemp -- "$output.XXXXXX")
+        trap 'rm -f -- "$temp"' EXIT
+        export_sessions > "$temp"
+        mv -T -- "$temp" "$output"
+        trap - EXIT
+        echo "ulog-export: Exported to $output" >&2
     fi
-
-    if [[ "$list_mode" == "true" ]]; then
-        if [[ "$all_devices" == "true" ]]; then
-            list_all_sessions
-        elif [[ -n "$device" ]]; then
-            list_sessions "$device"
-        else
-            log_error "--list requires --device or --all"
-            usage 1
-        fi
-        return
-    fi
-
-    if [[ -n "$vendor" || -n "$product" || -n "$serial" ]]; then
-        export_by_filter "$vendor" "$product" "$serial" "$output" "$no_header"
-        return
-    fi
-
-    if [[ -n "$session_id" ]]; then
-        if [[ -z "$device" ]]; then
-            log_error "--session requires --device"
-            usage 1
-        fi
-        export_sessions "$device" "$session_id" "$output" "$no_header"
-        return
-    fi
-
-    if [[ -n "$device" ]]; then
-        local latest
-        latest=$(get_latest_session "$device" || true)
-        if [[ -z "$latest" ]]; then
-            log_error "No sessions found for $device"
-            return 1
-        fi
-        log_info "Exporting latest session: $latest"
-        export_sessions "$device" "$latest" "$output" "$no_header"
-        return
-    fi
-
-    log_error "No operation specified"
-    usage 1
 }
 
 main "$@"

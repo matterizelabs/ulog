@@ -39,6 +39,7 @@ echo 'PASS configuration and installer startup'
 )
 (source tests/capture.sh)
 (source tests/storage.sh)
+(source tests/cli.sh)
 if command -v socat >/dev/null; then
     (source tests/serial.sh)
 else
