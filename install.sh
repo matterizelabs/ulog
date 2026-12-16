@@ -21,7 +21,10 @@ _ulog_sha256() {
     fi
 }
 
-SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SRC_DIR=
+if [[ -n ${BASH_SOURCE[0]:-} ]]; then
+    SRC_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+fi
 
 [[ $EUID -eq 0 ]] || die "this script must be run as root (use sudo)"
 command -v systemctl &>/dev/null || die "systemd is required"
@@ -29,7 +32,7 @@ for c in socat ts realpath; do
     command -v "$c" &>/dev/null || die "$c is required (install socat and moreutils)"
 done
 
-if [[ ! -f "$SRC_DIR/src/ulog.sh" ]]; then
+if [[ -z $SRC_DIR || ! -f "$SRC_DIR/src/ulog.sh" ]]; then
     info "Fetching ulog ${ULOG_VERSION:-latest}..."
     command -v curl &>/dev/null || die "curl is required"
     if [[ -z "$ULOG_VERSION" ]]; then
@@ -48,7 +51,8 @@ if [[ ! -f "$SRC_DIR/src/ulog.sh" ]]; then
 fi
 
 if [[ -n "$ULOG_CHECKSUMS" ]]; then
-    sha256sum -c "$ULOG_CHECKSUMS" || die "checksum verification failed"
+    checksums=$(realpath "$ULOG_CHECKSUMS")
+    (cd "$SRC_DIR" && sha256sum -c "$checksums") || die "checksum verification failed"
     green "checksum verification passed"
 fi
 
@@ -68,19 +72,10 @@ install -Dm755 "$SRC_DIR/src/ulog-genconfig" "$ULOG_BIN_DIR/ulog-genconfig"
 install -Dm755 "$SRC_DIR/src/ulog-export" "$ULOG_BIN_DIR/ulog-export"
 install -Dm644 "$SRC_DIR/src/ulog-common.sh" "$ULOG_LIB_DIR/ulog-common.sh"
 
-install -Dm640 -o root -g ulog "$SRC_DIR/src/ulog.conf" "$ULOG_ETC_DIR/ulog.conf"
-install -dm750 -o root -g ulog "$ULOG_ETC_DIR/ulog.d"
-
-if [[ ! -f "$ULOG_ETC_DIR/ulog.d/ttyUSB0.conf" ]]; then
-    cat > "$ULOG_ETC_DIR/ulog.d/ttyUSB0.conf" <<EOF
-# Device configuration for ttyUSB0
-DEVICE=/dev/ttyUSB0
-BAUD=115200
-# LOG_DIR=/var/log/ulog/ttyUSB0  # Optional, auto-generated if not set
-EOF
-    chown root:ulog "$ULOG_ETC_DIR/ulog.d/ttyUSB0.conf"
-    chmod 0640 "$ULOG_ETC_DIR/ulog.d/ttyUSB0.conf"
+if [[ ! -e $ULOG_ETC_DIR/ulog.conf ]]; then
+    install -Dm640 -o root -g ulog "$SRC_DIR/src/ulog.conf" "$ULOG_ETC_DIR/ulog.conf"
 fi
+install -dm750 -o root -g ulog "$ULOG_ETC_DIR/ulog.d"
 
 install -Dm644 "$SRC_DIR/services/ulog-genconfig.path" /usr/lib/systemd/system/ulog-genconfig.path
 install -Dm644 "$SRC_DIR/services/ulog-genconfig.service" /usr/lib/systemd/system/ulog-genconfig.service
@@ -97,10 +92,9 @@ ULOG_ETC_DIR="$ULOG_ETC_DIR" "$ULOG_BIN_DIR/ulog-genconfig"
 systemctl daemon-reload
 udevadm control --reload-rules
 
-systemctl enable ulog.service ulog-rollover.timer ulog-genconfig.path
+systemctl enable --now ulog.service ulog-rollover.timer ulog-genconfig.path
 
 echo
 green "ulog installed."
 echo
-info "Config: /etc/ulog.conf or /etc/ulog.d/*.conf (root:ulog 0640)"
-info "Start:   systemctl start ulog.service ulog-genconfig.path"
+info "Config: $ULOG_ETC_DIR/ulog.d/*.conf, or $ULOG_ETC_DIR/ulog.conf when no drop-ins exist (root:ulog 0640)"

@@ -2,11 +2,9 @@
 set -uo pipefail
 
 readonly ULOG_ETC_DIR="${ULOG_ETC_DIR:-/etc}"
-readonly CONFIG_FILE="$ULOG_ETC_DIR/ulog.conf"
-readonly CONFIG_DIR="$ULOG_ETC_DIR/ulog.d"
 readonly STATE_DIR="/var/lib/ulog/sessions"
 
-_ulog_common="/usr/lib/ulog/ulog-common.sh"
+_ulog_common="${ULOG_LIB_DIR:-/usr/lib/ulog}/ulog-common.sh"
 [[ -f "$_ulog_common" ]] || _ulog_common="$(dirname "${BASH_SOURCE[0]}")/ulog-common.sh"
 # shellcheck source=/dev/null
 source "$_ulog_common"
@@ -355,80 +353,12 @@ cleanup() {
 main() {
     trap cleanup SIGTERM SIGINT SIGHUP
 
-    local default_baud="115200"
-
-    if [[ -f "$CONFIG_FILE" ]]; then
-        parse_config "$CONFIG_FILE" || true
-        [[ -n "$PARSED_BAUD" ]] && default_baud="$PARSED_BAUD"
-    fi
-
-    local device_count=0
-
-    if [[ -d "$CONFIG_DIR" ]]; then
-        for config in "$CONFIG_DIR"/*.conf; do
-            [[ -f "$config" ]] || continue
-
-            parse_config "$config" || continue
-
-            local device="$PARSED_DEVICE"
-            local baud="${PARSED_BAUD:-$default_baud}"
-            local log_dir="$PARSED_LOG_DIR"
-
-            if [[ -z "$device" ]]; then
-                log_error "No DEVICE in $config, skipping"
-                continue
-            fi
-
-            local name
-            name=$(basename "$config" .conf)
-
-            if ! validate_device "$device"; then
-                log_error "Invalid DEVICE in $config: $device"
-                continue
-            fi
-            if ! validate_baud "$baud"; then
-                log_error "Invalid BAUD in $config: $baud"
-                continue
-            fi
-            if [[ -n "$log_dir" ]] && ! validate_log_dir "$log_dir"; then
-                log_error "Invalid LOG_DIR in $config: $log_dir"
-                continue
-            fi
-
-            launch_worker "$name" "$device" "$baud" "$log_dir"
-            ((device_count++))
-        done
-    fi
-
-    if [[ $device_count -eq 0 ]]; then
-        if [[ -f "$CONFIG_FILE" ]]; then
-            parse_config "$CONFIG_FILE" || true
-
-            local device="$PARSED_DEVICE"
-            local baud="${PARSED_BAUD:-$default_baud}"
-            local log_dir="$PARSED_LOG_DIR"
-
-            if [[ -n "$device" ]]; then
-                if ! validate_device "$device"; then
-                    log_error "Invalid DEVICE in $CONFIG_FILE: $device"
-                elif ! validate_baud "$baud"; then
-                    log_error "Invalid BAUD in $CONFIG_FILE: $baud"
-                elif [[ -n "$log_dir" ]] && ! validate_log_dir "$log_dir"; then
-                    log_error "Invalid LOG_DIR in $CONFIG_FILE: $log_dir"
-                else
-                    launch_worker "default" "$device" "$baud" "$log_dir"
-                    ((device_count++))
-                fi
-            fi
-        fi
-    fi
-
-    if [[ $device_count -eq 0 ]]; then
-        log_error "No devices configured. Add configs to $CONFIG_DIR/"
-        exit 1
-    fi
-
-    log_info "Started $device_count device logger(s)"
+    load_config || exit 1
+    local name
+    for name in "${!PORTS[@]}"; do
+        launch_worker "$name" "${PORTS[$name]}" "${RATES[$name]}" "${DIRS[$name]}"
+    done
+    log_info "Started ${#PORTS[@]} device logger(s)"
 
     while true; do
         for i in "${!CHILD_PIDS[@]}"; do
