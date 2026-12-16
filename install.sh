@@ -93,7 +93,7 @@ install -dm750 -o ulog -g ulog /var/lib/ulog/sessions
 
 info "Generating systemd service and udev rules..."
 export ULOG_ETC_DIR ULOG_BIN_DIR ULOG_LIB_DIR
-"$ULOG_BIN_DIR/ulog" genconfig
+ULOG_INSTALLING=1 "$ULOG_BIN_DIR/ulog" genconfig
 rm -f -- "$ULOG_BIN_DIR/ulog-export" "$ULOG_BIN_DIR/ulog-genconfig"
 systemctl enable ulog.service ulog-genconfig.path
 systemctl restart ulog.service ulog-genconfig.path

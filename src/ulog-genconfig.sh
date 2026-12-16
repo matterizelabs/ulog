@@ -73,7 +73,8 @@ EOF
     install -dm750 -o ulog -g ulog /var/lib/ulog /var/lib/ulog/sessions /var/log/ulog
     udevadm control --reload-rules
     systemctl daemon-reload
-    if systemctl is-active --quiet ulog.service; then
+    # The installer restarts the old process, which may not handle SIGUSR1.
+    if [[ ${ULOG_INSTALLING:-0} != 1 ]] && systemctl is-active --quiet ulog.service; then
         systemctl reload ulog.service
     fi
 }

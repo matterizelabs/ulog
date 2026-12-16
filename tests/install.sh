@@ -16,7 +16,7 @@ id() { return 0; }
 usermod() { :; }
 userdel() { :; }
 udevadm() { :; }
-systemctl() { [[ $1 != is-active ]]; }
+systemctl() { echo "$*" >> /tmp/systemctl; }
 install() {
     local -a args=()
     while (( $# )); do
@@ -36,11 +36,14 @@ touch /opt/bin/{ulog-export,ulog-genconfig}
 if ULOG_VERSION=v1.2.0 bash < install.sh > /tmp/legacy; then exit 1; fi
 grep -q 'requires v1.3.0' /tmp/legacy
 bash < install.sh > /tmp/installation
+if grep -q '^reload ' /tmp/systemctl; then echo 'FAIL: sent new reload signal to legacy process'; exit 1; fi
+grep -Fxq 'restart ulog.service ulog-genconfig.path' /tmp/systemctl
 [[ $(ls -A /opt/bin) == ulog ]] || { echo 'FAIL: legacy binaries installed'; exit 1; }
 grep -Fxq 'ExecStart=/opt/bin/ulog run' /usr/lib/systemd/system/ulog.service
 grep -Fxq 'ExecStart=/opt/bin/ulog genconfig' /usr/lib/systemd/system/ulog-genconfig.service
 grep -Fxq 'PathModified=/opt/etc/ulog.d' /usr/lib/systemd/system/ulog-genconfig.path
 (unset ULOG_LIB_DIR ULOG_ETC_DIR ULOG_BIN_DIR; /opt/bin/ulog status | grep -q ttyACM1; /opt/bin/ulog export --help >/dev/null; /opt/bin/ulog genconfig)
+grep -Fxq 'reload ulog.service' /tmp/systemctl
 bash uninstall.sh > /tmp/uninstall
 [[ ! -e /opt/bin/ulog && ! -e /opt/lib/ulog-export.sh && -d /var/log/ulog ]]
 echo 'PASS piped installation, upgrade, generated units and uninstall in sandbox'
