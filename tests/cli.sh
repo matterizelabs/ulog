@@ -53,6 +53,23 @@ reject cli doctor
 printf '%s|connected|/dev/ttyUSB0|115200|%s\n' "$$" "$base/ttyUSB0" > "$tmp/states/sensor.status"
 ln -s a.log "$base/ttyUSB0/current"
 cli status | grep -q capturing || fail 'active writer'
+(
+    source "$ULOG_LIB_DIR/ulog.sh"
+    load_config() { PORTS=([sensor]="$tmp/missing-tty"); DIRS=([sensor]="$base/ttyUSB0"); RATES=([sensor]=115200); }
+    printf '%s|connected|%s|115200|%s\n' "$$" "$tmp/missing-tty" "$base/ttyUSB0" > "$STATE_DIR/sensor.status"
+    reject show_status doctor
+    grep -q 'missing-tty' "$tmp/error" || fail 'doctor missed missing port'
+    load_config() { PORTS=([sensor]=/dev/null); DIRS=([sensor]="$base/ttyUSB0"); RATES=([sensor]=115200); }
+    printf '%s|connected|/dev/null|115200|%s\n' "$$" "$base/ttyUSB0" > "$STATE_DIR/sensor.status"
+    show_status doctor >/dev/null || fail 'doctor rejected working device and storage'
+    chmod 555 "$base/ttyUSB0"
+    if (( EUID != 0 )); then reject show_status doctor; fi
+    chmod 755 "$base/ttyUSB0"
+    command() { if [[ $* == '-v gawk' ]]; then return 1; fi; builtin command "$@"; }
+    reject show_status doctor
+    grep -q gawk "$tmp/error" || fail 'doctor missed dependency'
+)
+printf '%s|connected|/dev/ttyUSB0|115200|%s\n' "$$" "$base/ttyUSB0" > "$tmp/states/sensor.status"
 touch -d '2 minutes ago' "$base/ttyUSB0/a.log"
 cli status | grep -q idle || fail 'idle writer'
 timeout 2 bash "$ULOG_LIB_DIR/ulog.sh" live sensor > "$tmp/live" 2> "$tmp/live-err" &

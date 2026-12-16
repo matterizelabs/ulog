@@ -148,8 +148,22 @@ supervise() {
     for name in "${!pids[@]}"; do stop_worker "$name"; done
 }
 
+probe_directory() {
+    local probe rc=0
+    probe=$(mktemp -- "$1/.ulog-check.XXXXXX") || return 1
+    printf 'ulog\n' > "$probe" || rc=1
+    rm -f -- "$probe" || return 1
+    return "$rc"
+}
+
 show_status() {
-    local mode=$1 name pid state port baud dir file modified age bytes rc=0
+    local mode=$1 name pid state port baud dir file modified age bytes rc=0 tool
+    if [[ $mode == doctor ]]; then
+        for tool in gawk flock stty stat mktemp df du realpath sed grep date od tr tail; do
+            command -v "$tool" >/dev/null || { log_error "Missing dependency: $tool"; rc=1; }
+        done
+        probe_directory "$STATE_DIR" || { log_error "Cannot write $STATE_DIR"; rc=1; }
+    fi
     load_config || return 1
     printf '%-18s %-22s %-8s %-12s %-10s %s\n' NAME DEVICE BAUD STATE LAST_DATA FILE_BYTES
     for name in "${!PORTS[@]}"; do
@@ -177,7 +191,14 @@ show_status() {
         printf '%-18s %-22s %-8s %-12s %-10s %s\n' "$name" "${PORTS[$name]}" "${RATES[$name]}" "$state" "$age" "$bytes"
         if [[ $mode == doctor ]]; then
             [[ $state == capturing || $state == idle ]] || rc=1
-            LOG_DIR=${DIRS[$name]} check_storage pressure || rc=1
+            port=${PORTS[$name]}
+            dir=${DIRS[$name]}
+            if [[ ! -c $port || ! -r $port || ! -w $port ]]; then
+                log_error "$name: missing or inaccessible serial device $port"
+                rc=1
+            fi
+            probe_directory "$dir" || { log_error "$name: cannot write $dir"; rc=1; }
+            LOG_DIR=$dir check_storage pressure || rc=1
         fi
     done
     return "$rc"
@@ -213,7 +234,10 @@ main() {
     case $action in
         run) supervise ;;
         genconfig) exec bash "$ULOG_LIB_DIR/ulog-genconfig.sh" ;;
-        status|doctor) show_status "$action" ;;
+        doctor)
+            if (( EUID == 0 )); then exec runuser -u ulog -- /bin/bash "$0" doctor; fi
+            show_status doctor ;;
+        status) show_status status ;;
     esac
 }
 
