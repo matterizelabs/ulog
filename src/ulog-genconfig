@@ -34,6 +34,8 @@ After=local-fs.target
 [Service]
 Type=simple
 ExecStart=$ULOG_BIN_DIR/ulog
+ExecReload=/bin/kill -USR1 \$MAINPID
+KillMode=mixed
 Restart=on-failure
 RestartSec=5
 Environment=ULOG_ETC_DIR=$ULOG_ETC_DIR ULOG_LIB_DIR=$ULOG_LIB_DIR
@@ -71,7 +73,9 @@ EOF
     install -dm750 -o ulog -g ulog /var/lib/ulog /var/lib/ulog/sessions /var/log/ulog
     udevadm control --reload-rules
     systemctl daemon-reload
-    systemctl try-restart ulog.service
+    if systemctl is-active --quiet ulog.service; then
+        systemctl reload ulog.service
+    fi
 }
 
 main "$@"

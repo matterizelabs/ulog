@@ -12,6 +12,7 @@ stat() {
 }
 export ULOG_ETC_DIR=$tmp/etc
 mkdir -p "$ULOG_ETC_DIR/ulog.d"
+(
 source src/ulog-common.sh
 validate_device /dev/serial/by-id/usb-FTDI_FT232R_123-if00-port0 || fail 'stable serial path'
 reject validate_device /dev/serial/by-id/../other
@@ -35,3 +36,10 @@ rm "$ULOG_ETC_DIR/ulog.d/b.conf"
 # Exercise stdin mode up to, but never through, the privilege boundary.
 awk '/^\[\[ \$EUID/ {exit} {print}' install.sh | bash || fail 'piped install'
 echo 'PASS configuration and installer startup'
+)
+(source tests/capture.sh)
+if command -v socat >/dev/null; then
+    (source tests/serial.sh)
+else
+    echo 'SKIP PTY tests (install socat)'
+fi

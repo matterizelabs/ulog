@@ -104,22 +104,3 @@ format_identity() {
     fi
     echo "${vendor}:${product}:${serial}"
 }
-
-identity_slug() {
-    local identity="$1"
-    local fallback="$2"
-    local vendor product serial
-    IFS=':' read -r vendor product serial <<< "$identity"
-    if [[ -z "$vendor" || "$vendor" == "unknown" || -z "$product" || "$product" == "unknown" ]]; then
-        echo "$fallback"
-        return
-    fi
-    local slug="${vendor}-${product}"
-    if [[ -n "$serial" && "$serial" != "unknown" ]]; then
-        slug="${slug}-${serial}"
-    else
-        slug="${slug}-${fallback}"
-    fi
-    slug=$(echo "$slug" | tr -c 'A-Za-z0-9._-' '_' | tr -s '_' | sed 's/^_//;s/_$//')
-    echo "$slug"
-}

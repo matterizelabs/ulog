@@ -28,8 +28,8 @@ fi
 
 [[ $EUID -eq 0 ]] || die "this script must be run as root (use sudo)"
 command -v systemctl &>/dev/null || die "systemd is required"
-for c in socat ts realpath; do
-    command -v "$c" &>/dev/null || die "$c is required (install socat and moreutils)"
+for c in gawk flock stty realpath; do
+    command -v "$c" &>/dev/null || die "$c is required (install gawk, util-linux and coreutils)"
 done
 
 if [[ -z $SRC_DIR || ! -f "$SRC_DIR/src/ulog.sh" ]]; then
@@ -43,9 +43,8 @@ if [[ -z $SRC_DIR || ! -f "$SRC_DIR/src/ulog.sh" ]]; then
     ULOG_RAW="https://raw.githubusercontent.com/matterizelabs/ulog/$ULOG_VERSION"
     SRC_DIR="$(mktemp -d)"
     trap 'rm -rf "$SRC_DIR"' EXIT
-    for f in src/ulog.sh src/ulog-genconfig src/ulog-export src/ulog-common.sh src/ulog.conf \
-             services/ulog-genconfig.path services/ulog-genconfig.service \
-             services/ulog-rollover.service services/ulog-rollover.timer; do
+    for f in src/ulog.sh src/ulog-genconfig src/ulog-export src/ulog-common.sh src/ulog-storage.sh src/ulog.conf \
+             services/ulog-genconfig.path services/ulog-genconfig.service; do
         curl --create-dirs -fsSL "$ULOG_RAW/$f" -o "$SRC_DIR/$f" || die "failed to download $f"
     done
 fi
@@ -71,6 +70,7 @@ install -Dm755 "$SRC_DIR/src/ulog.sh" "$ULOG_BIN_DIR/ulog"
 install -Dm755 "$SRC_DIR/src/ulog-genconfig" "$ULOG_BIN_DIR/ulog-genconfig"
 install -Dm755 "$SRC_DIR/src/ulog-export" "$ULOG_BIN_DIR/ulog-export"
 install -Dm644 "$SRC_DIR/src/ulog-common.sh" "$ULOG_LIB_DIR/ulog-common.sh"
+install -Dm644 "$SRC_DIR/src/ulog-storage.sh" "$ULOG_LIB_DIR/ulog-storage.sh"
 
 if [[ ! -e $ULOG_ETC_DIR/ulog.conf ]]; then
     install -Dm640 -o root -g ulog "$SRC_DIR/src/ulog.conf" "$ULOG_ETC_DIR/ulog.conf"
@@ -79,20 +79,20 @@ install -dm750 -o root -g ulog "$ULOG_ETC_DIR/ulog.d"
 
 install -Dm644 "$SRC_DIR/services/ulog-genconfig.path" /usr/lib/systemd/system/ulog-genconfig.path
 install -Dm644 "$SRC_DIR/services/ulog-genconfig.service" /usr/lib/systemd/system/ulog-genconfig.service
-install -Dm644 "$SRC_DIR/services/ulog-rollover.service" /usr/lib/systemd/system/ulog-rollover.service
-install -Dm644 "$SRC_DIR/services/ulog-rollover.timer" /usr/lib/systemd/system/ulog-rollover.timer
+if [[ -f /usr/lib/systemd/system/ulog-rollover.timer ]]; then
+    systemctl disable --now ulog-rollover.timer
+    rm -f /usr/lib/systemd/system/ulog-rollover.{timer,service}
+fi
 
 install -dm750 -o ulog -g ulog /var/log/ulog
 install -dm750 -o ulog -g ulog /var/lib/ulog
 install -dm750 -o ulog -g ulog /var/lib/ulog/sessions
 
 info "Generating systemd service and udev rules..."
-ULOG_ETC_DIR="$ULOG_ETC_DIR" "$ULOG_BIN_DIR/ulog-genconfig"
-
-systemctl daemon-reload
-udevadm control --reload-rules
-
-systemctl enable --now ulog.service ulog-rollover.timer ulog-genconfig.path
+export ULOG_ETC_DIR ULOG_BIN_DIR ULOG_LIB_DIR
+"$ULOG_BIN_DIR/ulog-genconfig"
+systemctl enable ulog.service ulog-genconfig.path
+systemctl restart ulog.service ulog-genconfig.path
 
 echo
 green "ulog installed."

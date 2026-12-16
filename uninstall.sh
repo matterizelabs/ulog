@@ -14,18 +14,17 @@ die()    { red "Error: $1"; exit 1; }
 [[ $EUID -eq 0 ]] || die "this script must be run as root (use sudo)"
 
 info "Stopping and disabling ulog services..."
-systemctl stop ulog.service ulog-rollover.timer ulog-genconfig.path 2>/dev/null || true
-systemctl disable ulog.service ulog-rollover.timer ulog-genconfig.path 2>/dev/null || true
+systemctl disable --now ulog-genconfig.path ulog.service
 
 info "Removing generated units and udev rules..."
-rm -f /usr/lib/systemd/system/ulog.service
+rm -f /usr/lib/systemd/system/ulog.service /usr/lib/systemd/system/ulog-genconfig.{path,service}
 rm -f /etc/udev/rules.d/99-ulog.rules
 systemctl daemon-reload 2>/dev/null || true
 udevadm control --reload-rules 2>/dev/null || true
 
 info "Removing binaries and library..."
 rm -f "$ULOG_BIN_DIR/ulog" "$ULOG_BIN_DIR/ulog-genconfig" "$ULOG_BIN_DIR/ulog-export"
-rm -f "$ULOG_LIB_DIR/ulog-common.sh"
+rm -f "$ULOG_LIB_DIR/ulog-common.sh" "$ULOG_LIB_DIR/ulog-storage.sh"
 rmdir "$ULOG_LIB_DIR" 2>/dev/null || true
 
 info "Removing configuration..."
