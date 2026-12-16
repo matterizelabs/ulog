@@ -179,7 +179,7 @@ main() {
             name=${2:-}
             load_config || return 1
             [[ $name =~ ^[[:alnum:]_][[:alnum:]_.+-]*$ && -n ${DIRS[$name]:-} ]] || { log_error 'Expected a configured device name'; return 1; }
-            exec tail -F -- "${DIRS[$name]}/current" ;;
+            exec tail -F -s 0.2 --max-unchanged-stats=1 -- "${DIRS[$name]}/current" ;;
         sessions)
             if [[ -n ${2:-} ]]; then exec bash "$bin/ulog-export" --list --device "$2"; fi
             exec bash "$bin/ulog-export" --list --all ;;

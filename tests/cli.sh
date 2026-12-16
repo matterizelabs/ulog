@@ -44,4 +44,13 @@ ln -s a.log "$base/ttyUSB0/current"
 cli status | grep -q capturing || fail 'active writer'
 touch -d '2 minutes ago' "$base/ttyUSB0/a.log"
 cli status | grep -q idle || fail 'idle writer'
-printf 'PASS exports, atomic output, filtering, aliases and capture health\n'
+timeout 2 bash "$ULOG_LIB_DIR/ulog.sh" live sensor > "$tmp/live" 2> "$tmp/live-err" &
+follower=$!
+for _ in {1..40}; do grep -aq first "$tmp/live" && break; sleep .02; done
+ln -sfnT b.log "$base/ttyUSB0/current"
+wait "$follower" || [[ $? == 124 ]]
+grep -aq last "$tmp/live" || fail 'live missed a rotated log'
+mkdir "$base/sensor"
+printf '0120-1830-00000000|start|end|old|old.log\n' > "$base/sensor/session.index"
+cli sessions sensor | grep -q '0120-1830-a1b2c3d4' || fail 'old directory masks configured device'
+echo 'PASS exports, atomic output, filtering, aliases, live rotation and health'
