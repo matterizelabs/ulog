@@ -42,14 +42,21 @@ worker_state() {
 }
 
 capture() {
-    local rc
+    local rc previous='' last
     exec {dirfd}<"$LOG_DIR" || return 1
     flock -n "$dirfd" || { log_error "$LOG_DIR already in use"; return 1; }
     exec {tty}<>"$DEVICE" || return 1
     flock -n "$tty" || { log_error "$DEVICE already in use"; return 1; }
-    stty raw -echo -crtscts clocal "$baud" <&"$tty" || return 1
+    stty raw cs8 -parenb -cstopb -echo -crtscts clocal "$baud" <&"$tty" || return 1
     export IDENTITY SESSION START DAY FILE
     IDENTITY=$(get_device_identity "$DEVICE") || return 1
+    if [[ -s $LOG_DIR/session.index ]]; then
+        last=$(tail -n 1 -- "$LOG_DIR/session.index") || return 1
+        IFS='|' read -r _ _ _ previous _ <<< "$last"
+        if [[ $last != '#'* && -n $previous && $previous != "$IDENTITY" ]]; then
+            echo "ulog[$name]: WARNING: device identity changed from $previous to $IDENTITY" >&2
+        fi
+    fi
     START=$(date -Iseconds) || return 1
     DAY=${START%%T*}
     SESSION=$(date +%m%d-%H%M)-$(od -An -N4 -tx1 /dev/urandom | tr -d '[:space:]') || return 1

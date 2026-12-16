@@ -25,7 +25,7 @@ exporter --device ttyUSB0 --session 0120-1830-a1b2 --no-header --output "$tmp/re
 cmp "$tmp/expected" "$tmp/result" || fail 'prefix output'
 cli export sensor --no-header > "$tmp/result"
 cmp "$tmp/expected" "$tmp/result" || fail 'config alias'
-cli sessions sensor | grep -q '0120-1830-a1b2c3d4' || fail 'session list'
+cli sessions sensor | grep '0120-1830-a1b2c3d4' >/dev/null || fail 'session list'
 cli export sensor > "$tmp/header"
 grep -aq '^Duration:' "$tmp/header" || fail 'export duration missing'
 reject exporter --device ttyUSB0 --no-header --output /dev/full
@@ -52,5 +52,5 @@ wait "$follower" || [[ $? == 124 ]]
 grep -aq last "$tmp/live" || fail 'live missed a rotated log'
 mkdir "$base/sensor"
 printf '0120-1830-00000000|start|end|old|old.log\n' > "$base/sensor/session.index"
-cli sessions sensor | grep -q '0120-1830-a1b2c3d4' || fail 'old directory masks configured device'
+cli sessions sensor | grep '0120-1830-a1b2c3d4' >/dev/null || fail 'old directory masks configured device'
 echo 'PASS exports, atomic output, filtering, aliases, live rotation and health'

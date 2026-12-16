@@ -23,6 +23,9 @@ pair() {
     await test -c "$tmp/in"
 }
 pair
+# PTYs have no USB descriptors. Supply two identities across the disconnect.
+get_device_identity() { printf '10c4:ea60:%s\n' "$(<"$tmp/usb-serial")"; }
+echo FIRST > "$tmp/usb-serial"
 (set +e; worker test "$tmp/in" 115200 "$tmp/serial") >"$tmp/worker.log" 2>&1 &
 logger=$!
 await grep -q '|connected|' "$STATE_DIR/test.status"
@@ -33,8 +36,10 @@ old=$(readlink "$tmp/serial/current")
 kill "$peer"; wait "$peer" || :; peer=''
 await grep -Eq '\|(waiting|error)\|' "$STATE_DIR/test.status"
 grep -q 'retry 1 in 1s' "$tmp/worker.log" || fail 'lost failure count'
+echo SECOND > "$tmp/usb-serial"
 pair
 await grep -q '|connected|' "$STATE_DIR/test.status"
+grep -q 'FIRST.*SECOND' "$tmp/worker.log" || fail 'device swap was not reported'
 [[ $old != "$(readlink "$tmp/serial/current")" ]] || fail 'reconnect reused the log'
 printf 'new-session\n' > "$tmp/out"
 await grep -aq 'new-session' "$tmp/serial/current"

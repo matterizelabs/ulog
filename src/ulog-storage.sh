@@ -105,6 +105,8 @@ capture_stream() {
     LC_ALL=C exec gawk '
         BEGIN {day = ENVIRON["DAY"]; file = ENVIRON["FILE"]; check = systime() + 30}
         {
+            # Reading a rotated path with getline changes RT.
+            terminator = RT
             now = systime()
             if (now >= check) {
                 if (system("bash \"$ULOG_LIB_DIR/ulog-storage.sh\" pressure") != 0) exit 1
@@ -117,7 +119,7 @@ capture_stream() {
                 if ((cmd | getline file) != 1 || close(cmd) != 0) exit 1
                 day = today
             }
-            printf "%s %s%s", strftime("%b %d %H:%M:%S", now), $0, RT >> file
+            printf "%s %s%s", strftime("%b %d %H:%M:%S", now), $0, terminator >> file
             if (fflush(file) != 0) exit 1
             written = 1
         }

@@ -19,7 +19,8 @@ SESSION=0120-1830-a1b2c3d5
 DAY=$(date +%F)
 FILE=$(new_segment "$DAY")
 grep -q 'a1b2c3d4|.*|interrupted|' "$LOG_DIR/session.index" || fail 'stale ongoing session'
-cp "$LOG_DIR/session.index" "$tmp/before"
+printf 'partial' | DAY=2026-01-01 capture_stream
+[[ $(tail -c 1 "$LOG_DIR/current") == l ]] || fail 'rollover invented a newline'
 for i in {1..30}; do printf '# %080d\n' "$i"; done >> "$LOG_DIR/session.index"
 cp "$LOG_DIR/session.index" "$tmp/before"
 if (trap '' XFSZ; ulimit -f 1; close_session) 2> "$tmp/write-error"; then fail 'partial index reported success'; fi
