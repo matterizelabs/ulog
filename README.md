@@ -33,7 +33,7 @@ From a checkout:
 sudo ./install.sh
 ```
 
-The one-line installer downloads and runs the latest published release. Use `ULOG_VERSION=v1.3.0` on the right side of the pipe to pin a release. Only install trusted releases as root. The installer requires `v1.3.0` or later because the installed layout uses the unified `ulog` command.
+The one-line installer downloads and runs the latest published release. Use `ULOG_VERSION=v1.3.1` on the right side of the pipe to pin a release. Only install trusted releases as root. The installer requires `v1.3.0` or later because the installed layout uses the unified `ulog` command.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/matterizelabs/ulog/main/install.sh | sudo bash

@@ -204,6 +204,40 @@ show_status() {
     return "$rc"
 }
 
+live_log() {
+    local dir=$1 target='' followed='' tail_pid='' stopping=0
+    trap 'stopping=1; if [[ -n ${tail_pid:-} ]]; then kill "$tail_pid" 2>/dev/null || :; wait "$tail_pid" 2>/dev/null || :; fi' INT TERM
+    while (( !stopping )); do
+        if target=$(readlink -f -- "$dir/current" 2>/dev/null) && [[ -f $target ]]; then
+            if [[ $target != "$followed" ]]; then
+                if [[ -n $tail_pid ]]; then
+                    sleep 0.2
+                    kill "$tail_pid" 2>/dev/null || :
+                    wait "$tail_pid" 2>/dev/null || :
+                    tail_pid=''
+                fi
+                if [[ -n $followed ]]; then
+                    tail -n +1 -f -- "$target" &
+                else
+                    tail -n 10 -f -- "$target" &
+                fi
+                tail_pid=$!
+                followed=$target
+            fi
+        fi
+        if [[ -n $tail_pid ]] && ! kill -0 "$tail_pid" 2>/dev/null; then
+            wait "$tail_pid" 2>/dev/null || :
+            tail_pid=''
+            followed=''
+        fi
+        sleep 0.2
+    done
+    if [[ -n $tail_pid ]]; then
+        kill "$tail_pid" 2>/dev/null || :
+        wait "$tail_pid" 2>/dev/null || :
+    fi
+}
+
 usage() {
     echo 'Usage: ulog ACTION [arguments]
   ulog status                    Show device and capture state
@@ -228,7 +262,8 @@ main() {
         [[ $# == 2 && $name =~ ^[[:alnum:]_][[:alnum:]_.+-]*$ ]] || { log_error 'Usage: ulog live NAME'; return 1; }
         load_config || return 1
         [[ -n ${DIRS[$name]:-} ]] || { log_error "Unknown device: $name"; return 1; }
-        exec tail -F -s 0.2 --max-unchanged-stats=1 -- "${DIRS[$name]}/current"
+        live_log "${DIRS[$name]}"
+        return
     fi
     [[ $# == 1 ]] || { log_error "Usage: ulog $action"; return 1; }
     case $action in

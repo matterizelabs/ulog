@@ -72,7 +72,12 @@ cli status | grep -q capturing || fail 'active writer'
 printf '%s|connected|/dev/ttyUSB0|115200|%s\n' "$$" "$base/ttyUSB0" > "$tmp/states/sensor.status"
 touch -d '2 minutes ago' "$base/ttyUSB0/a.log"
 cli status | grep -q idle || fail 'idle writer'
-timeout 2 bash "$ULOG_LIB_DIR/ulog.sh" live sensor > "$tmp/live" 2> "$tmp/live-err" &
+# Some tail builds keep following the old target when a symlink is replaced.
+real_tail=$(command -v tail)
+mkdir "$tmp/alt-bin"
+printf '#!/bin/bash\nargs=()\nfor arg; do [[ $arg == -F ]] && arg=-f; args+=("$arg"); done\nexec %q "${args[@]}"\n' "$real_tail" > "$tmp/alt-bin/tail"
+chmod +x "$tmp/alt-bin/tail"
+PATH="$tmp/alt-bin:$PATH" timeout 2 bash "$ULOG_LIB_DIR/ulog.sh" live sensor > "$tmp/live" 2> "$tmp/live-err" &
 follower=$!
 for _ in {1..40}; do grep -aq first "$tmp/live" && break; sleep .02; done
 ln -sfnT b.log "$base/ttyUSB0/current"

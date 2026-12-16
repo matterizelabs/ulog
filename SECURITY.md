@@ -109,6 +109,10 @@ Configuration files are parsed safely without shell execution:
 
 ## Security Changelog
 
+### v1.3.1
+
+- Made `ulog live` poll the `current` symlink so rotation is followed across tail implementations
+
 ### v1.3.0
 
 - Replaced the per-device shell capture wrapper with locked, independently supervised workers
