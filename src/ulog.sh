@@ -107,7 +107,7 @@ stop_worker() {
 }
 
 supervise() {
-    local name reload=0 stopping=0
+    local name reload=0 stopping=0 limits
     load_config || return 1
     trap 'stopping=1' TERM INT
     trap 'reload=1' HUP USR1
@@ -116,8 +116,9 @@ supervise() {
             reload=0
             load_config || log_error 'Rejected reload, keeping previous configuration'
         fi
+        limits=$RETENTION_DAYS:$MAX_LOG_MB:$MIN_FREE_MB
         for name in "${!pids[@]}"; do
-            if [[ ${signatures[$name]} != "${PORTS[$name]:-}|${RATES[$name]:-}|${DIRS[$name]:-}" ]] ||
+            if [[ ${signatures[$name]} != "${PORTS[$name]:-}|${RATES[$name]:-}|${DIRS[$name]:-}|$limits" ]] ||
                 ! kill -0 "${pids[$name]}" 2>/dev/null; then
                 stop_worker "$name"
             fi
@@ -126,7 +127,7 @@ supervise() {
             [[ -z ${pids[$name]:-} ]] || continue
             worker "$name" "${PORTS[$name]}" "${RATES[$name]}" "${DIRS[$name]}" &
             pids[$name]=$!
-            signatures[$name]="${PORTS[$name]}|${RATES[$name]}|${DIRS[$name]}"
+            signatures[$name]="${PORTS[$name]}|${RATES[$name]}|${DIRS[$name]}|$limits"
         done
         sleep 1
     done

@@ -36,6 +36,17 @@ parse_config() {
             DEVICE)  PARSED_DEVICE="$value" ;;
             BAUD)    PARSED_BAUD="$value" ;;
             LOG_DIR) PARSED_LOG_DIR="$value" ;;
+            RETENTION_DAYS|MAX_LOG_MB|MIN_FREE_MB)
+                if [[ $config_file != "${ULOG_ETC_DIR:-/etc}/ulog.conf" || ! $value =~ ^(0|[1-9][0-9]{0,8})$ ]]; then
+                    log_error "Invalid global $key in $config_file"
+                    return 1
+                fi
+                case $key in
+                    RETENTION_DAYS) days=$value ;;
+                    MAX_LOG_MB) max_mb=$value ;;
+                    MIN_FREE_MB) min_mb=$value ;;
+                esac
+                ;;
         esac
     done < "$config_file"
 }
@@ -57,6 +68,7 @@ validate_log_dir() {
 declare -A PORTS RATES DIRS
 load_config() {
     local base=${ULOG_ETC_DIR:-/etc} config name port dir canonical default_baud=115200
+    local days=0 max_mb=0 min_mb=128
     local -a files=("$base"/ulog.d/*.conf)
     local -A seen=() destinations=() ports=() rates=() dirs=()
     if [[ -f $base/ulog.conf ]]; then
@@ -87,6 +99,7 @@ load_config() {
         rates[$name]=${PARSED_BAUD:-$default_baud}
         dirs[$name]=$dir
     done
+    export RETENTION_DAYS=$days MAX_LOG_MB=$max_mb MIN_FREE_MB=$min_mb
     PORTS=() RATES=() DIRS=()
     for name in "${!ports[@]}"; do
         PORTS[$name]=${ports[$name]}

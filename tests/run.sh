@@ -38,6 +38,7 @@ awk '/^\[\[ \$EUID/ {exit} {print}' install.sh | bash || fail 'piped install'
 echo 'PASS configuration and installer startup'
 )
 (source tests/capture.sh)
+(source tests/storage.sh)
 if command -v socat >/dev/null; then
     (source tests/serial.sh)
 else
